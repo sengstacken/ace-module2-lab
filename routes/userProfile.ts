@@ -15,10 +15,35 @@ import * as security from '../lib/insecurity'
 import { UserModel } from '../models/user'
 import * as utils from '../lib/utils'
 
+// @ts-expect-error FIXME due to non-existing type definitions for notevil
+import { eval as safeEval } from 'notevil'
+
 const entities = new Entities()
 
 function favicon () {
   return utils.extractFilename(config.get('application.favicon'))
+}
+
+function isDangerousCode (code: string): boolean {
+  if (/\\x[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}|\\[0-7]{3}/.test(code)) {
+    return true
+  }
+
+  const dangerousKeywords = [
+    'process', 'global', 'require', 'module', 'import', 'exec', 'spawn', 'fs', 'eval',
+    'Function', 'constructor', 'prototype', '__proto__', 'getPrototypeOf', 'defineProperty',
+    'defineProperties', 'Reflect', 'Proxy', 'child_process', 'mainModule', 'os', 'path',
+    'http', 'https', 'net', 'dns', 'tls', 'cluster', 'worker_threads', 'v8', 'vm'
+  ]
+
+  const lowerCode = code.toLowerCase()
+  for (const keyword of dangerousKeywords) {
+    if (lowerCode.includes(keyword)) {
+      return true
+    }
+  }
+
+  return false
 }
 
 export function getUserProfile () {
@@ -58,7 +83,10 @@ export function getUserProfile () {
         if (!code) {
           throw new Error('Username is null')
         }
-        username = eval(code) // eslint-disable-line no-eval
+        if (isDangerousCode(code)) {
+          throw new Error('Dangerous code execution is blocked')
+        }
+        username = safeEval(code)
       } catch (err) {
         username = '\\' + username
       }
